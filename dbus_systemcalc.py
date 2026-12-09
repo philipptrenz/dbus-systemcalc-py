@@ -563,6 +563,16 @@ class SystemCalc:
 
 		return True  # keep timer running
 
+	# Not every device has /Dc/0/Power; fall back to voltage * current
+	def _dc_power(self, service):
+		p = self._dbusmonitor.get_value(service, '/Dc/0/Power')
+		if p is None:
+			v = self._dbusmonitor.get_value(service, '/Dc/0/Voltage')
+			i = self._dbusmonitor.get_value(service, '/Dc/0/Current')
+			if v is not None and i is not None:
+				p = v * i
+		return p
+
 	def _updatevalues(self):
 		# ==== PREPARATIONS ====
 		newvalues = {}
@@ -676,13 +686,9 @@ class SystemCalc:
 		# DC gensets are alternators connected to an engine, add their power too
 		dcgensets = self._dbusmonitor.get_service_list('com.victronenergy.dcgenset')
 		for dcgenset in dcgensets:
-			p = self._dbusmonitor.get_value(dcgenset, '/Dc/0/Power')
+			p = self._dc_power(dcgenset)
 			if p is None:
-				v = self._dbusmonitor.get_value(dcgenset, '/Dc/0/Voltage')
-				i = self._dbusmonitor.get_value(dcgenset, '/Dc/0/Current')
-				if v is None or i is None:
-					continue
-				p = v * i
+				continue
 
 			if '/Dc/Alternator/Power' not in newvalues:
 				newvalues['/Dc/Alternator/Power'] = p
