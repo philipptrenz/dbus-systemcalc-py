@@ -50,6 +50,9 @@ for _ph in _PHASES:
 	_AC_PATHS[(_ph, 'pvout_p')] = '/Ac/PvOnOutput/%s/Power' % _ph
 	_AC_PATHS[(_ph, 'pvout_i')] = '/Ac/PvOnOutput/%s/Current' % _ph
 
+# Totals of com.victronenergy.dcsource by /Settings/MonitorMode, as in vrmlogger
+_DCSOURCE_PATHS = {-8: '/Dc/Wind/Power', -4: '/Dc/Hydro/Power'}
+
 class SystemCalc:
 	STATE_IDLE = 0
 	STATE_CHARGING = 1
@@ -241,6 +244,12 @@ class SystemCalc:
 				'/Dc/0/Power': dummy,
 				'/Dc/0/Voltage': dummy,
 				'/Dc/0/Current': dummy,
+			},
+			'com.victronenergy.dcsource': {
+				'/Dc/0/Power': dummy,
+				'/Dc/0/Voltage': dummy,
+				'/Dc/0/Current': dummy,
+				'/Settings/MonitorMode': dummy,
 			}
 		}
 
@@ -386,6 +395,9 @@ class SystemCalc:
 			'/Dc/Charger/Power': {'gettext': '%.0F %%'},
 			'/Dc/FuelCell/Power': {'gettext': '%.0F %%'},
 			'/Dc/Alternator/Power': {'gettext': '%.0F W'},
+			'/Dc/Wind/Power': {'gettext': '%.0F W'},
+			'/Dc/Hydro/Power': {'gettext': '%.0F W'},
+			'/MotorDrive/Regen/Power': {'gettext': '%.0F W'},
 			'/Dc/System/Power': {'gettext': '%.0F W'},
 			'/Dc/System/Current': {'gettext': '%.1F A'},
 			'/Dc/System/MeasurementType': {'gettext': '%d'},
@@ -695,6 +707,28 @@ class SystemCalc:
 			else:
 				newvalues['/Dc/Alternator/Power'] += p
 
+		# ==== DC SOURCES AND MOTOR DRIVE REGEN ====
+		# Wind chargers and water generators are DC sources too. The estimated DC
+		# system power below needs them, else they look like negative load.
+		dcsource_power = 0
+		for dcsource in self._dbusmonitor.get_service_list('com.victronenergy.dcsource'):
+			p = self._dc_power(dcsource)
+			if p is None:
+				continue
+			dcsource_power += p
+			path = _DCSOURCE_PATHS.get(self._dbusmonitor.get_value(dcsource, '/Settings/MonitorMode'))
+			if path is not None:
+				newvalues[path] = newvalues.get(path, 0) + p
+
+		# A motor drive's /Dc/0/Power is negative while regenerating
+		regen_power = 0
+		for motordrive in self._dbusmonitor.get_service_list('com.victronenergy.motordrive'):
+			p = self._dc_power(motordrive)
+			if p is None:
+				continue
+			regen_power += max(0, -p)
+			newvalues['/MotorDrive/Regen/Power'] = regen_power
+
 		# ==== CHARGERS ====
 		chargers = self._dbusmonitor.get_service_list('com.victronenergy.charger')
 		charger_batteryvoltage = None
@@ -899,7 +933,7 @@ class SystemCalc:
 							i, '/Ac/Out/L1/V', 0) * self._dbusmonitor.get_value(
 							i, '/Ac/Out/L1/I', 0)
 				newvalues['/Dc/System/MeasurementType'] = 0 # estimated
-				newvalues['/Dc/System/Power'] = solarchargers_total_power + charger_power + fuelcell_power + alternator_power + vebuspower + inverter_power - battery_power
+				newvalues['/Dc/System/Power'] = solarchargers_total_power + charger_power + fuelcell_power + alternator_power + dcsource_power + regen_power + vebuspower + inverter_power - battery_power
 				try:
 					newvalues['/Dc/System/Current'] = \
 						newvalues['/Dc/System/Power'] / newvalues['/Dc/Battery/Voltage']

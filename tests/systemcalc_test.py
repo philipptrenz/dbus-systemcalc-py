@@ -1292,6 +1292,76 @@ class TestSystemCalc(TestSystemCalcBase):
 			'/Dc/System/Power': 480,
 			'/Dc/System/Current': 19.2 })
 
+	def test_dcsource_and_regen_power(self):
+		self._remove_device('com.victronenergy.vebus.ttyO1')
+		self._set_setting('/Settings/SystemSetup/HasDcSystem', 1)
+		self._add_device('com.victronenergy.battery.ttyO2',
+						product_name='battery',
+						values={
+								'/Dc/0/Voltage': 25.0,
+								'/Dc/0/Current': -12.0,
+								'/Dc/0/Power': -300,
+								'/Soc': 50.0,
+								'/DeviceInstance': 2})
+		self._update_values()
+		self._check_values({
+			'/Dc/Wind/Power': None,
+			'/Dc/Hydro/Power': None,
+			'/MotorDrive/Regen/Power': None,
+			'/Dc/System/Power': 300 })
+
+		self._add_device('com.victronenergy.dcsource.ttyO1',
+						product_name='wind charger',
+						values={
+								'/Dc/0/Power': 200,
+								'/Settings/MonitorMode': -8 })
+		self._add_device('com.victronenergy.dcsource.ttyO3',
+						product_name='water generator',
+						values={
+								'/Dc/0/Voltage': 25.0,
+								'/Dc/0/Current': 4.0,
+								'/Settings/MonitorMode': -4 })
+		self._add_device('com.victronenergy.dcsource.ttyO4',
+						product_name='generic source',
+						values={
+								'/Dc/0/Power': 50,
+								'/Settings/MonitorMode': -1 })
+		self._add_device('com.victronenergy.motordrive.ttyO5',
+						product_name='regenerating drive',
+						values={
+								'/Dc/0/Power': -150 })
+		self._add_device('com.victronenergy.motordrive.ttyO6',
+						product_name='propelling drive',
+						values={
+								'/Dc/0/Power': 300 })
+		self._update_values()
+		self._check_values({
+			'/Dc/Wind/Power': 200,
+			'/Dc/Hydro/Power': 100,
+			'/MotorDrive/Regen/Power': 150,
+			'/Dc/System/Power': 800 })
+
+	def test_dcsource_standby_and_missing_values(self):
+		# A dcsource that only draws standby power counts as negative, like an alternator
+		self._add_device('com.victronenergy.dcsource.ttyO1',
+						product_name='wind charger',
+						values={
+								'/Dc/0/Power': -5,
+								'/Settings/MonitorMode': -8 })
+		self._add_device('com.victronenergy.dcsource.ttyO3',
+						product_name='water generator',
+						values={
+								'/Settings/MonitorMode': -4 })
+		self._add_device('com.victronenergy.motordrive.ttyO5',
+						product_name='drive',
+						values={
+								'/Dc/0/Power': None })
+		self._update_values()
+		self._check_values({
+			'/Dc/Wind/Power': -5,
+			'/Dc/Hydro/Power': None,
+			'/MotorDrive/Regen/Power': None })
+
 	def test_battery_state(self):
 		self._check_values({
 			'/Dc/Battery/State':  None})
